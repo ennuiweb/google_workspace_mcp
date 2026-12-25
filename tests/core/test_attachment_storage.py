@@ -94,3 +94,43 @@ class TestExternalAttachmentUrls:
         assert not validate_attachment_url_signature("not-a-uuid", "9999999999", "x")
         monkeypatch.setenv("WORKSPACE_ATTACHMENT_SIGNING_SECRET", "too-short")
         assert not validate_attachment_url_signature(self.file_id, "9999999999", "x")
+
+
+class TestAttachmentStorageLifecycle:
+    def test_save_attachment_cleans_up_expired_files(self, monkeypatch, tmp_path):
+        import base64
+        from datetime import datetime, timedelta
+        from pathlib import Path
+        import core.attachment_storage as storage_mod
+
+        monkeypatch.setattr(storage_mod, "STORAGE_DIR", tmp_path)
+        storage = storage_mod.AttachmentStorage(expiration_seconds=3600)
+
+        payload = base64.urlsafe_b64encode(b"hello").decode("ascii")
+        first = storage.save_attachment(payload, filename="old.txt", mime_type="text/plain")
+        assert Path(first.path).exists()
+
+        # Force expiry on first entry and save a second attachment.
+        storage._metadata[first.file_id]["expires_at"] = datetime.now() - timedelta(seconds=1)
+        second = storage.save_attachment(payload, filename="new.txt", mime_type="text/plain")
+
+        assert not Path(first.path).exists()
+        assert first.file_id not in storage._metadata
+        assert Path(second.path).exists()
+
+    def test_save_attachment_bounds_overlong_filenames(self, monkeypatch, tmp_path):
+        import base64
+        from pathlib import Path
+        import core.attachment_storage as storage_mod
+
+        monkeypatch.setattr(storage_mod, "STORAGE_DIR", tmp_path)
+        storage = storage_mod.AttachmentStorage()
+
+        payload = base64.urlsafe_b64encode(b"pdf-bytes").decode("ascii")
+        long_name = ("a" * 350) + ".pdf"
+        saved = storage.save_attachment(payload, filename=long_name, mime_type="application/pdf")
+
+        saved_path = Path(saved.path)
+        assert saved_path.exists()
+        assert saved_path.suffix == ".pdf"
+        assert len(saved_path.name.encode("utf-8")) <= 255

@@ -15,11 +15,13 @@ docker_bin=${DOCKER_BIN:-docker}
 git_bin=${GIT_BIN:-git}
 df_bin=${DF_BIN:-df}
 flock_bin=${FLOCK_BIN:-flock}
+python_bin=${PYTHON_BIN:-python3}
 watchdog_bin=${WATCHDOG_INSTALL_BIN:-./ops/install-watchdog.sh}
 lock_file=${DEPLOY_LOCK_FILE:-/run/lock/workspace-mcp-deploy.lock}
 minimum_free_bytes=${MIN_ROOT_FREE_BYTES:-5368709120}
 
 # A deploy must never overlap another deploy (including one started by systemd).
+mkdir -p "$(dirname "$lock_file")"
 exec 9>"$lock_file"
 if ! "$flock_bin" -n 9; then
   echo "Another deployment is already running ($lock_file)" >&2
@@ -50,17 +52,23 @@ declare -A image_refs
 for service in workspace-personal-mcp workspace-business-mcp; do
   old_images[$service]=$($docker_bin inspect --format '{{.Image}}' "$service")
   image_refs[$service]=$($docker_bin inspect --format '{{.Config.Image}}' "$service")
+  if [[ -z ${old_images[$service]} || -z ${image_refs[$service]} ]]; then
+    echo "Refusing to deploy: could not capture rollback image metadata for $service" >&2
+    exit 1
+  fi
   "$docker_bin" tag "${old_images[$service]}" "workspace-mcp-rollback:${stamp}-${service}"
 done
 
 active_service=
 rollback_active() {
+  local exit_code=$?
   local service=$active_service
-  [[ -n $service ]] || return 0
+  [[ -n $service ]] || return "$exit_code"
   trap - ERR
   echo "Rolling back $service to ${old_images[$service]}" >&2
   "$docker_bin" tag "${old_images[$service]}" "${image_refs[$service]}"
   "$docker_bin" compose up -d --no-deps --no-build --force-recreate "$service"
+  exit "$exit_code"
 }
 trap rollback_active ERR
 
@@ -76,8 +84,9 @@ for service in workspace-personal-mcp workspace-business-mcp; do
     sleep "${DEPLOY_SLEEP_SECONDS:-5}"
   done
   [[ $($docker_bin inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$service") == healthy ]]
-  "$docker_bin" exec "$service" .venv/bin/workspace-cli \
-    --url http://127.0.0.1:8000/mcp --no-auth --timeout 30 --json list
+  list_json=$("$docker_bin" exec "$service" .venv/bin/workspace-cli \
+    --url http://127.0.0.1:8000/mcp --no-auth --timeout 30 --json list)
+  printf '%s\n' "$list_json" | "$python_bin" ./ops/workspace_mcp_watchdog.py --validate-list-json "$service"
   if [[ $service == workspace-personal-mcp ]]; then
     smoke_tool=list_calendars
   else
@@ -86,7 +95,9 @@ for service in workspace-personal-mcp workspace-business-mcp; do
   "$docker_bin" exec "$service" .venv/bin/workspace-cli \
     --url http://127.0.0.1:8000/mcp --no-auth --timeout 30 call "$smoke_tool"
   active_service=
- done
+done
+
+trap - ERR
 
 # Both services have passed all probes. Only now discard generations older than
 # the one captured for this rollout; never remove application images or volumes.
@@ -99,6 +110,5 @@ for service in workspace-personal-mcp workspace-business-mcp; do
 done
 "$docker_bin" builder prune --force
 
-trap - ERR
 "$watchdog_bin" "$repo_dir"
 echo "Workspace MCP rollout complete at $($git_bin rev-parse HEAD); rollback tag prefix: workspace-mcp-rollback:${stamp}"

@@ -102,6 +102,7 @@ class AttachmentStorage:
             SavedAttachment with file_id (UUID) and path (absolute file path)
         """
         _ensure_storage_dir()
+        self.cleanup_expired()
 
         # Generate unique file ID for metadata tracking
         file_id = str(uuid.uuid4())
@@ -136,7 +137,19 @@ class AttachmentStorage:
         if filename:
             stem = Path(safe_filename).stem
             ext = Path(safe_filename).suffix
-            save_name = f"{stem}_{file_id[:8]}{ext}"
+            if len(ext.encode("utf-8")) > 32:
+                ext = ext.encode("utf-8")[:32].decode("utf-8", errors="ignore")
+            suffix = f"_{file_id[:8]}{ext}"
+            max_stem_bytes = max(1, 240 - len(suffix.encode("utf-8")))
+            encoded_stem = stem.encode("utf-8")
+            if len(encoded_stem) > max_stem_bytes:
+                stem = (
+                    encoded_stem[:max_stem_bytes]
+                    .decode("utf-8", errors="ignore")
+                    .rstrip(" .")
+                    or "attachment"
+                )
+            save_name = f"{stem}{suffix}"
         else:
             save_name = f"{file_id}{extension}"
 

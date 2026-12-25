@@ -116,6 +116,13 @@ def filter_server_tools(server):
 
     tools_removed = 0
     tool_components = get_tool_components(server)
+    security_restricted = permissions_mode or is_read_only_mode()
+
+    if security_restricted and getattr(server, "_tracked_tools", None) and not tool_components:
+        raise RuntimeError(
+            "Fail-closed: unable to inspect registered server tools while "
+            "permissions or read-only mode is active"
+        )
 
     read_only_mode = is_read_only_mode()
     allowed_scopes = set(get_all_read_only_scopes()) if read_only_mode else None
@@ -183,13 +190,22 @@ def filter_server_tools(server):
     for tool_name in tools_to_remove:
         try:
             server.local_provider.remove_tool(tool_name)
-        except AttributeError:
+        except AttributeError as exc:
+            if security_restricted:
+                raise RuntimeError(
+                    f"Fail-closed: cannot remove disallowed tool '{tool_name}' "
+                    "because remove_tool is unavailable on server.local_provider"
+                ) from exc
             logger.warning(
                 "Failed to remove tool '%s': remove_tool not available on server.local_provider",
                 tool_name,
             )
             continue
         except Exception as exc:
+            if security_restricted:
+                raise RuntimeError(
+                    f"Fail-closed: failed to remove disallowed tool '{tool_name}': {exc}"
+                ) from exc
             logger.warning(
                 "Failed to remove tool '%s': %s",
                 tool_name,

@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import logging
+import math
 import os
 import stat
 import sys
@@ -42,7 +43,9 @@ def _get_token_storage() -> FernetEncryptionWrapper:
     On first run the directory tree and a random Fernet key are created.
     The key file is restricted to owner-only access (0o600).
     """
-    os.makedirs(TOKEN_DIR, exist_ok=True)
+    os.makedirs(CLI_HOME, mode=0o700, exist_ok=True)
+    os.makedirs(TOKEN_DIR, mode=0o700, exist_ok=True)
+    os.chmod(TOKEN_DIR, stat.S_IRWXU)
 
     try:
         fd = os.open(KEY_PATH, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -195,6 +198,9 @@ def main() -> None:
     call_parser.add_argument("args", nargs="*", help="key=value arguments")
 
     args = parser.parse_args()
+
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be a positive finite number")
 
     if not args.command:
         parser.print_help()

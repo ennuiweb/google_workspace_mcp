@@ -65,6 +65,8 @@ async def test_serve_attachment_uses_path_param_file_id(monkeypatch, tmp_path):
     assert isinstance(response, FileResponse)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
 
 
 @pytest.mark.asyncio

@@ -80,3 +80,24 @@ async def test_internal_call_skips_oauth(monkeypatch, capsys):
     )
 
     assert cli.json.loads(capsys.readouterr().out) == {"result": "ok"}
+
+
+def test_cli_rejects_non_positive_timeout(monkeypatch):
+    monkeypatch.setattr(cli.sys, "argv", ["workspace-cli", "--timeout", "0", "list"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+
+
+def test_token_storage_creates_restricted_token_dir(monkeypatch, tmp_path):
+    cli_home = tmp_path / "home"
+    token_dir = cli_home / "cli-tokens"
+    key_path = cli_home / ".cli-encryption-key"
+    monkeypatch.setattr(cli, "CLI_HOME", str(cli_home))
+    monkeypatch.setattr(cli, "TOKEN_DIR", str(token_dir))
+    monkeypatch.setattr(cli, "KEY_PATH", str(key_path))
+
+    cli._get_token_storage()
+
+    assert (token_dir.stat().st_mode & 0o777) == 0o700
+    assert (key_path.stat().st_mode & 0o777) == 0o600

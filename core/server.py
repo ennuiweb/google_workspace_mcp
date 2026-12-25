@@ -725,7 +725,11 @@ async def serve_attachment(request: Request):
         validate_attachment_url_signature,
     )
 
-    cache_headers = {"Cache-Control": "private, no-store"}
+    cache_headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
     file_id = request.path_params["file_id"]
     # Validate before touching attachment metadata so route input cannot be used
     # to probe or influence storage lookups.

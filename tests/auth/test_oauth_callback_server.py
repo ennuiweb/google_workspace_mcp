@@ -315,6 +315,8 @@ def test_stdio_attachment_route_requires_signature_in_external_url_mode(monkeypa
 
     assert response.status_code == 403
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
 
 
 def test_stdio_attachment_route_allows_unsigned_local_urls(monkeypatch):

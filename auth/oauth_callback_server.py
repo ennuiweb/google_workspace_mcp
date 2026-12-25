@@ -127,7 +127,11 @@ class MinimalOAuthServer:
         @self.app.get("/attachments/{file_id}")
         async def serve_attachment(file_id: str, request: Request):
             """Serve a stored attachment file."""
-            cache_headers = {"Cache-Control": "private, no-store"}
+            cache_headers = {
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+            }
             # Validate before touching attachment metadata so route input cannot
             # be used to probe or influence storage lookups.
             if not is_valid_attachment_id(file_id):
